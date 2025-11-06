@@ -63,12 +63,44 @@ if (darkModeToggle && darkModeIcon) {
     });
 }
 
-// Load tickets from localStorage
-if (localStorage.getItem("jira_tickets")) {
-    ticketsArr = JSON.parse(localStorage.getItem("jira_tickets"));
-    updateDashboard();
-    filterAndDisplayTickets();
-} else {
+// Helper function to safely access localStorage
+function safeLocalStorageGet(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch (error) {
+        console.error("localStorage getItem error:", error);
+        return null;
+    }
+}
+
+function safeLocalStorageSet(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch (error) {
+        console.error("localStorage setItem error:", error);
+        if (error.name === "QuotaExceededError") {
+            alert("Storage quota exceeded. Please clear some space and try again.");
+        }
+    }
+}
+
+// Load tickets from localStorage with error handling
+try {
+    const savedTickets = safeLocalStorageGet("jira_tickets");
+    if (savedTickets) {
+        ticketsArr = JSON.parse(savedTickets);
+        // Validate tickets array
+        if (!Array.isArray(ticketsArr)) {
+            ticketsArr = [];
+        }
+        updateDashboard();
+        filterAndDisplayTickets();
+    } else {
+        updateDashboard();
+    }
+} catch (error) {
+    console.error("Error loading tickets from localStorage:", error);
+    ticketsArr = [];
     updateDashboard();
 }
 
@@ -199,15 +231,14 @@ if (removeBtn) {
     });
 }
 
-// Modal keydown - Shift to create ticket
+// Modal keydown - Shift to create ticket - fixed modal close
 if (modalCont) {
     modalCont.addEventListener("keydown", (e) => {
         let key = e.key;
         if (key === "Shift") {
             const deadline = deadlineInput ? (deadlineInput.value || null) : null;
             createTicket(modalPriorityColor, textareaCont.value, null, deadline);
-            addFlag = false;
-            setModalToDefault();
+            // Modal will be closed in createTicket function
         }
     });
 }
@@ -262,7 +293,7 @@ if (aiSuggestBtn && textareaCont) {
             });
         }
 
-        // Suggest a refined title (simple keyword extraction)
+        // Suggest a refined title (simple keyword extraction) - fixed string manipulation
         const words = textareaCont.value.split(/\s+/);
         if (words.length > 10) {
             // Extract key phrases
@@ -270,8 +301,12 @@ if (aiSuggestBtn && textareaCont) {
                 word.length > 4 && 
                 !["the", "and", "for", "with", "that", "this"].includes(word.toLowerCase())
             );
-            suggestedTitle = importantWords.slice(0, 8).join(" ").charAt(0).toUpperCase() + 
-                            importantWords.slice(0, 8).join(" ").slice(1);
+            if (importantWords.length > 0) {
+                const joinedWords = importantWords.slice(0, 8).join(" ");
+                if (joinedWords.length > 0) {
+                    suggestedTitle = joinedWords.charAt(0).toUpperCase() + joinedWords.slice(1);
+                }
+            }
         }
 
         // Apply suggestions
@@ -302,37 +337,50 @@ function createTicket(ticketColor, ticketTask, ticketID, deadline = null) {
     let ticketCont = document.createElement("div");
     ticketCont.setAttribute("class", "ticket-cont");
     
-    // Calculate days remaining if deadline exists
+    // Calculate days remaining if deadline exists - fixed date calculation
     let deadlineHTML = "";
     if (deadline) {
-        const today = new Date();
-        const dueDate = new Date(deadline);
-        const diffTime = dueDate - today;
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        try {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0); // Normalize to start of day
+            const dueDate = new Date(deadline);
+            dueDate.setHours(0, 0, 0, 0); // Normalize to start of day
+            
+            if (isNaN(dueDate.getTime())) {
+                // Invalid date, skip deadline display
+                deadlineHTML = "";
+            } else {
+                const diffTime = dueDate - today;
+                const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24)); // Use Math.round instead of Math.ceil
         
-        let deadlineClass = "";
-        let deadlineText = "";
-        
-        if (diffDays < 0) {
-            deadlineText = `Overdue by ${Math.abs(diffDays)} day${Math.abs(diffDays) !== 1 ? 's' : ''}`;
-            deadlineClass = "urgent";
-        } else if (diffDays === 0) {
-            deadlineText = "Due today";
-            deadlineClass = "urgent";
-        } else if (diffDays <= 3) {
-            deadlineText = `Due in ${diffDays} day${diffDays !== 1 ? 's' : ''}`;
-            deadlineClass = "due-soon";
-        } else {
-            deadlineText = `Due in ${diffDays} days`;
-            deadlineClass = "";
+                let deadlineClass = "";
+                let deadlineText = "";
+                
+                if (diffDays < 0) {
+                    deadlineText = `Overdue by ${Math.abs(diffDays)} day${Math.abs(diffDays) !== 1 ? 's' : ''}`;
+                    deadlineClass = "urgent";
+                } else if (diffDays === 0) {
+                    deadlineText = "Due today";
+                    deadlineClass = "urgent";
+                } else if (diffDays <= 3) {
+                    deadlineText = `Due in ${diffDays} day${diffDays !== 1 ? 's' : ''}`;
+                    deadlineClass = "due-soon";
+                } else {
+                    deadlineText = `Due in ${diffDays} days`;
+                    deadlineClass = "";
+                }
+                
+                deadlineHTML = `
+                    <div class="ticket-deadline ${deadlineClass}">
+                        <i class="fas fa-calendar-alt"></i>
+                        <span>${deadlineText}</span>
+                    </div>
+                `;
+            }
+        } catch (error) {
+            console.error("Error calculating deadline:", error);
+            deadlineHTML = "";
         }
-        
-        deadlineHTML = `
-            <div class="ticket-deadline ${deadlineClass}">
-                <i class="fas fa-calendar-alt"></i>
-                <span>${deadlineText}</span>
-            </div>
-        `;
     }
     
     ticketCont.innerHTML = `
@@ -349,8 +397,14 @@ function createTicket(ticketColor, ticketTask, ticketID, deadline = null) {
     // Create object of ticket and add to array
     if (!ticketID) {
         ticketsArr.push({ ticketColor, ticketTask, ticketID: id, deadline });
-        localStorage.setItem("jira_tickets", JSON.stringify(ticketsArr));
+        safeLocalStorageSet("jira_tickets", JSON.stringify(ticketsArr));
         updateDashboard();
+        // Close modal properly
+        if (modalCont) {
+            modalCont.style.display = "none";
+        }
+        addFlag = false;
+        setModalToDefault();
         // Remove the ticket we just created and re-filter to show all tickets properly
         ticketCont.remove();
         filterAndDisplayTickets();
@@ -386,9 +440,10 @@ function handleRemoval(ticket, id) {
         if (!removeFlag) return;
         if (e.target.closest(".ticket-lock") || e.target.closest(".ticket-color")) return;
 
-        let idx = getTikcetIdx(id);
+        let idx = getTicketIdx(id);
+        if (idx === -1) return; // Ticket not found
         ticketsArr.splice(idx, 1);
-        localStorage.setItem("jira_tickets", JSON.stringify(ticketsArr));
+        safeLocalStorageSet("jira_tickets", JSON.stringify(ticketsArr));
         
         ticket.remove();
         updateDashboard();
@@ -406,7 +461,8 @@ function handleLock(ticket, id) {
     
     ticketLock.addEventListener("click", (e) => {
         e.stopPropagation();
-        let ticketIdx = getTikcetIdx(id);
+        let ticketIdx = getTicketIdx(id);
+        if (ticketIdx === -1) return; // Ticket not found
 
         if (ticketLock.classList.contains(lockClass)) {
             ticketLock.classList.remove(lockClass);
@@ -419,8 +475,12 @@ function handleLock(ticket, id) {
             ticketTaskArea.setAttribute("contenteditable", "false");
         }
 
-        ticketsArr[ticketIdx].ticketTask = ticketTaskArea.innerText;
-        localStorage.setItem("jira_tickets", JSON.stringify(ticketsArr));
+        // Use textContent instead of innerText for better compatibility
+        const updatedTask = ticketTaskArea.textContent || ticketTaskArea.innerText;
+        if (ticketsArr[ticketIdx]) {
+            ticketsArr[ticketIdx].ticketTask = updatedTask.trim();
+            safeLocalStorageSet("jira_tickets", JSON.stringify(ticketsArr));
+        }
     });
 }
 
@@ -431,7 +491,8 @@ function handleColor(ticket, id) {
     
     ticketColor.addEventListener("click", (e) => {
         e.stopPropagation();
-        let ticketIdx = getTikcetIdx(id);
+        let ticketIdx = getTicketIdx(id);
+        if (ticketIdx === -1) return; // Ticket not found
 
         let currentTicketColor = ticketColor.classList[1];
         let currentTicketColorIdx = colors.findIndex((color) => {
@@ -445,15 +506,17 @@ function handleColor(ticket, id) {
         ticketColor.classList.remove(currentTicketColor);
         ticketColor.classList.add(newTicketColor);
 
-        ticketsArr[ticketIdx].ticketColor = newTicketColor;
-        localStorage.setItem("jira_tickets", JSON.stringify(ticketsArr));
-        updateDashboard();
-        filterAndDisplayTickets();
+        if (ticketsArr[ticketIdx]) {
+            ticketsArr[ticketIdx].ticketColor = newTicketColor;
+            safeLocalStorageSet("jira_tickets", JSON.stringify(ticketsArr));
+            updateDashboard();
+            filterAndDisplayTickets();
+        }
     });
 }
 
-// Get Ticket Index
-function getTikcetIdx(id) {
+// Get Ticket Index - fixed typo
+function getTicketIdx(id) {
     let ticketIdx = ticketsArr.findIndex((ticketObj) => {
         return ticketObj.ticketID === id;
     });
@@ -487,7 +550,7 @@ if (sortDeadlineBtn) {
             return new Date(a.deadline) - new Date(b.deadline);
         });
         
-        localStorage.setItem("jira_tickets", JSON.stringify(ticketsArr));
+        safeLocalStorageSet("jira_tickets", JSON.stringify(ticketsArr));
         filterAndDisplayTickets();
     });
 }
@@ -500,10 +563,10 @@ if (sortPriorityBtn) {
         
         // Sort tickets by priority
         ticketsArr.sort((a, b) => {
-            return priorityOrder[a.ticketColor] - priorityOrder[b.ticketColor];
+            return (priorityOrder[a.ticketColor] ?? 3) - (priorityOrder[b.ticketColor] ?? 3);
         });
         
-        localStorage.setItem("jira_tickets", JSON.stringify(ticketsArr));
+        safeLocalStorageSet("jira_tickets", JSON.stringify(ticketsArr));
         filterAndDisplayTickets();
     });
 }

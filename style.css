@@ -89,7 +89,7 @@ body {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    padding: 0.5rem 1rem;
+    padding: 0.5rem 0.75rem;
     background-color: var(--bg-primary);
     border-radius: 8px;
     cursor: pointer;
@@ -97,11 +97,13 @@ body {
     border: 2px solid transparent;
     font-size: 0.95rem;
     font-weight: 500;
+    position: relative;
 }
 
 .priority-filter-btn:hover {
     transform: translateY(-2px);
     box-shadow: 0 4px 8px var(--shadow-hover);
+    padding: 0.5rem 1rem;
 }
 
 .priority-filter-btn.active {
@@ -139,11 +141,22 @@ body {
 }
 
 .priority-filter-btn i {
-    font-size: 0.9rem;
+    font-size: 1rem;
+    transition: font-size 0.3s ease;
 }
 
 .priority-text {
     font-size: 0.95rem;
+    opacity: 0;
+    max-width: 0;
+    overflow: hidden;
+    transition: opacity 0.3s ease, max-width 0.3s ease;
+    white-space: nowrap;
+}
+
+.priority-filter-btn:hover .priority-text {
+    opacity: 1;
+    max-width: 100px;
 }
 
 .priority-count {
@@ -154,6 +167,16 @@ body {
     border-radius: 12px;
     min-width: 24px;
     text-align: center;
+    opacity: 0;
+    max-width: 0;
+    overflow: hidden;
+    transition: opacity 0.3s ease, max-width 0.3s ease;
+}
+
+.priority-filter-btn:hover .priority-count {
+    opacity: 1;
+    max-width: 50px;
+    min-width: 24px;
 }
 
 /* Search Section */
